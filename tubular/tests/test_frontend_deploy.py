@@ -50,6 +50,42 @@ class TestNormalizeGithubUrl(TestCase):
 
 
 @mock.patch('tubular.scripts.frontend_utils.subprocess.Popen')
+class TestDeployToS3(TestCase):
+    """ The S3 upload: sync everything, then give the HTML a Cache-Control header. """
+
+    def _deploy(self, mock_popen, return_codes=(0, 0)):
+        """ Run the S3 deploy and return (deployer, list of Popen call args). """
+        mock_popen.return_value.wait.side_effect = list(return_codes)
+        deployer = build_deployer()
+        deployer._deploy_to_s3('learning.edx.org', 'target/dist')  # pylint: disable=protected-access
+        return deployer, [call.args[0] for call in mock_popen.call_args_list]
+
+    def test_html_is_reuploaded_with_no_cache_after_the_sync(self, mock_popen):
+        """
+        Without Cache-Control, browsers cache index.html for hours and keep running the
+        old build. The HTML upload must come after the sync, or the sync would replace it.
+        """
+        _, commands = self._deploy(mock_popen)
+        assert len(commands) == 2
+        assert commands[0] == 'aws s3 sync target/dist s3://learning.edx.org --delete'
+        assert commands[1] == [
+            'aws', 's3', 'cp', 'target/dist', 's3://learning.edx.org', '--recursive',
+            '--exclude', '*', '--include', '*.html',
+            '--cache-control', 'no-cache',
+        ]
+
+    def test_failed_html_upload_fails_the_deploy(self, mock_popen):
+        deployer, _ = self._deploy(mock_popen, return_codes=(0, 1))
+        deployer.FAIL.assert_called_once()
+        assert 'Cache-Control' in deployer.FAIL.call_args.args[1]
+
+    def test_failed_sync_fails_the_deploy(self, mock_popen):
+        """ FAIL exits the process in real runs; the mock only records the call. """
+        deployer, _ = self._deploy(mock_popen, return_codes=(1, 0))
+        assert 'Could not sync' in deployer.FAIL.call_args_list[0].args[1]
+
+
+@mock.patch('tubular.scripts.frontend_utils.subprocess.Popen')
 class TestUploadJsSourcemaps(TestCase):
     """ The datadog-ci invocation itself. """
 
