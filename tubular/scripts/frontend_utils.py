@@ -237,6 +237,28 @@ class FrontendDeployer(FrontendUtils):
         return_code = proc.wait()
         if return_code != 0:
             self.FAIL(1, 'Could not sync app {} with S3 bucket {}.'.format(self.app_name, bucket_uri))
+        self._set_html_no_cache(bucket_uri, app_dist)
+
+    def _set_html_no_cache(self, bucket_uri, app_dist):
+        """
+        Re-upload the app's HTML files with ``Cache-Control: no-cache``.
+
+        ``aws s3 sync`` stores no Cache-Control, so browsers pick their own freshness
+        for index.html (commonly 10% of the time since Last-Modified) and keep loading
+        the previous build for hours after a deploy. ``no-cache`` makes them revalidate
+        on every load; an unchanged page is still a cheap 304 thanks to the ETag. The
+        hashed JS and CSS files keep their current headers.
+        """
+        proc = subprocess.Popen([
+            'aws', 's3', 'cp', app_dist, bucket_uri, '--recursive',
+            '--exclude', '*', '--include', '*.html',
+            '--cache-control', 'no-cache',
+        ])
+        return_code = proc.wait()
+        if return_code != 0:
+            self.FAIL(1, 'Could not set Cache-Control on the HTML of app {} in S3 bucket {}.'.format(
+                self.app_name, bucket_uri
+            ))
 
     def _get_npm_deploy_config(self):
         """ Combines the common and environment configs NPM_DEPLOY packages """
