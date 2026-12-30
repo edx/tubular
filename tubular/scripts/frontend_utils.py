@@ -388,12 +388,11 @@ class FrontendDeployer(FrontendUtils):
             Cloudflare zones are named by domain.
             Assumes the caller's shell has the following environment
             variables set to enable Cloudflare API auth:
-            CF_API_EMAIL
-            CF_API_KEY
+            CF_API_KEY, which must hold an API token 
         """
         zone_name = '.'.join(bucket_name.split('.')[-2:])  # Zone name is the TLD
         data = {'hosts': [bucket_name]}
-        cloudflare_client = CloudFlare.CloudFlare()
+        cloudflare_client = CloudFlare.CloudFlare(email='', key='', token=os.environ.get('CF_API_KEY'))
         zone_id = cloudflare_client.zones.get(params={'name': zone_name})[0]['id']  # pylint: disable=no-member
         cloudflare_client.zones.purge_cache.post(zone_id, data=data)  # pylint: disable=no-member
         self.LOG('Successfully purged Cloudflare cache for hostname {}.'.format(bucket_name))
